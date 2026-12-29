@@ -90,14 +90,55 @@ class RationalAgent( Agent ):
  
     def init( self, gridSize ):
         self.state = State(gridSize)
-        " *** CODE  ***"
-
+        self.kb = KnowledgeBase(gridSize)
+        cell = (self.state.posx,self.state.posy)
+        
     def think( self, percept, action, score ):
         """
         Returns the best action regarding the current state of the game.
         Available actions are ['left', 'right', 'forward', 'shoot', 'grab', 'climb'].
         """
-        " *** CODE  ***"
+        self.state.score = score
+        self.kb.observe(cell,percept)
+        chosen = self.decide(percept)
+        self.state.updateStateFromAction(chosen)
+        return chosen
+
+    def decide(self, percept):
+        if percept.glitter:
+            return GRAB
+        return FORWARD
+
+    def result(self, state, action, allowed):
+        (x,y,d) = state
+        
+
+class KnowlegdeBase():
+    def _init(self,gridSize):
+        self.size = gridSize
+        self.visited = set()
+        self.breeze = {}
+        self.stench = {}
+        self.safe = set()
+    def observe(self, cell, percept):
+        self.visited.add(cell)
+        self.breeze[cell] = percept.breeze
+        self.stench[cell] = percept.stench
+    def neighbor(self, cell):
+        (x,y) = cell
+        res = []
+        for (dx,dy) in [(-1,0),(1,0),(0,-1),(0,1)]:
+            c = (x+dx,y+dy)
+            if 1 < c[0] < self.size - 2 and 1 < c[1] < self.size - 2:
+                res.add(c)
+        return res
+    def updSafe(self):
+        self.safe = set(self.visited)
+        for v in self.visited:
+            if not self.breeze(v):
+                for c in self.neighbor(v):
+                    self.safe.add(c)
+        
 
 #######
 ####### Exercise: Learning Agent
