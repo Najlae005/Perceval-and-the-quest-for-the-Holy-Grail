@@ -433,7 +433,7 @@ class KnowledgeBase():
             if all(cell in assignment for cell in constraint) and not any(assignment[cell] == 1 for cell in constraint):
                 return False
         return True
-        
+
 #######
 ####### Exercise: Learning Agent
 #######
