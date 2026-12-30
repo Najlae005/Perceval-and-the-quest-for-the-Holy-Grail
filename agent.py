@@ -91,13 +91,14 @@ class RationalAgent( Agent ):
     def init( self, gridSize ):
         self.state = State(gridSize)
         self.kb = KnowledgeBase(gridSize)
-        cell = (self.state.posx,self.state.posy)
+        
         
     def think( self, percept, action, score ):
         """
         Returns the best action regarding the current state of the game.
         Available actions are ['left', 'right', 'forward', 'shoot', 'grab', 'climb'].
         """
+        cell = (self.state.posx,self.state.posy)
         self.state.score = score
         self.kb.observe(cell,percept)
         chosen = self.decide(percept)
@@ -105,37 +106,89 @@ class RationalAgent( Agent ):
         return chosen
 
     def decide(self, percept):
-        if percept.glitter:
+        st = self.state
+        kb = self.kb
+        start = (st.posx, st.posy, st.direction)
+
+        if percept.glitter and not st.goldIsGrabbed:
             return GRAB
-        return FORWARD
+
+        if not st.goldIsGrabbed:
+            targets = kb.safe - kb.visited
+            if targets:
+                plan = self.search(start, kb.safe,
+                                lambda s: (s[0], s[1]) in targets,
+                                lambda x, y: min(abs(x - tx) + abs(y - ty) for (tx, ty) in targets))
+                if plan:
+                    return plan[0]
+
+        if (st.posx, st.posy) == (1, 1):
+            return CLIMB
+        plan = self.search(start, kb.safe,
+                        lambda s: (s[0], s[1]) == (1, 1),
+                        lambda x, y: abs(x - 1) + abs(y - 1))
+        if plan:
+            return plan[0]
+        return CLIMB
 
     def result(self, state, action, allowed):
         (x,y,d) = state
-        
 
-class KnowlegdeBase():
-    def _init(self,gridSize):
+    def result(self, state, action, allowed):
+        (x, y, d) = state
+        if action == LEFT:
+            return (x, y, (d + 3) % 4)
+        if action == RIGHT:
+            return (x, y, (d + 1) % 4)
+        (nx, ny) = self.state.getForwardPosition(x, y, d)
+        if (nx, ny) in allowed:
+            return (nx, ny, d)
+        return None   
+    def search(self, start, allowed, isGoal, heuristic):
+        frontier = utils.PriorityQueue()
+        frontier.push((start, []), heuristic(start[0], start[1]))
+        best = {start: 0}
+        while not frontier.isEmpty():
+            ((state, path), _) = frontier.pop()
+            if isGoal(state):
+                return path
+            for action in (FORWARD, LEFT, RIGHT):
+                nxt = self.result(state, action, allowed)
+                if nxt is None:
+                    continue
+                g = len(path) + 1
+                if nxt in best and best[nxt] <= g:
+                    continue
+                best[nxt] = g
+                frontier.push((nxt, path + [action]), g + heuristic(nxt[0], nxt[1]))
+        return None
+class KnowledgeBase():
+    def __init__(self, gridSize):
         self.size = gridSize
         self.visited = set()
         self.breeze = {}
         self.stench = {}
         self.safe = set()
+
     def observe(self, cell, percept):
         self.visited.add(cell)
         self.breeze[cell] = percept.breeze
         self.stench[cell] = percept.stench
+        self.updSafe()
+
     def neighbor(self, cell):
-        (x,y) = cell
+        (x, y) = cell
         res = []
-        for (dx,dy) in [(-1,0),(1,0),(0,-1),(0,1)]:
-            c = (x+dx,y+dy)
-            if 1 < c[0] < self.size - 2 and 1 < c[1] < self.size - 2:
-                res.add(c)
+        for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
+            c = (x + dx, y + dy)
+            if 1 <= c[0] <= self.size - 2 and 1 <= c[1] <= self.size - 2:
+                res.append(c)
         return res
+
     def updSafe(self):
         self.safe = set(self.visited)
         for v in self.visited:
-            if not self.breeze(v):
+            if not self.breeze[v]:
                 for c in self.neighbor(v):
                     self.safe.add(c)
         
