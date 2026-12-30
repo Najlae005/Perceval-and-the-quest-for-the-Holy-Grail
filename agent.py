@@ -91,7 +91,8 @@ class RationalAgent( Agent ):
     def init( self, gridSize ):
         self.state = State(gridSize)
         self.kb = KnowledgeBase(gridSize)
-        
+        self.arrowAvailable = True
+        self.pendingShot = None      
         
     def think( self, percept, action, score ):
         """
@@ -100,6 +101,10 @@ class RationalAgent( Agent ):
         """
         cell = (self.state.posx,self.state.posy)
         self.state.score = score
+        if self.pendingShot is not None:
+            (x, y, d) = self.pendingShot
+            self.kb.registerShot(x, y, d, percept.scream)
+            self.pendingShot = None
         self.kb.observe(cell,percept)
         chosen = self.decide(percept)
         self.state.updateStateFromAction(chosen)
@@ -112,6 +117,14 @@ class RationalAgent( Agent ):
 
         if percept.glitter and not st.goldIsGrabbed:
             return GRAB
+        if kb.ogreAlive and self.arrowAvailable and kb.candidates:
+            plan = self.planShot(start)
+            if plan is not None and len(plan) <= 80:
+                if len(plan) == 0:            
+                    self.arrowAvailable = False
+                    self.pendingShot = start
+                    return SHOOT
+                return plan[0]                
 
         if not st.goldIsGrabbed:
             targets = kb.safe - kb.visited
@@ -131,8 +144,6 @@ class RationalAgent( Agent ):
             return plan[0]
         return CLIMB
 
-    def result(self, state, action, allowed):
-        (x,y,d) = state
 
     def result(self, state, action, allowed):
         (x, y, d) = state
@@ -162,6 +173,30 @@ class RationalAgent( Agent ):
                 best[nxt] = g
                 frontier.push((nxt, path + [action]), g + heuristic(nxt[0], nxt[1]))
         return None
+    def shotStates(self):
+        kb = self.kb
+        states = set()
+        for (x, y) in kb.safe:
+            for d in range(4):
+                covered = set()
+                (cx, cy) = (x, y)
+                while True:
+                    (cx, cy) = self.state.getForwardPosition(cx, cy, d)
+                    if not (1 <= cx <= kb.size - 2 and 1 <= cy <= kb.size - 2):
+                        break
+                    if (cx, cy) in kb.candidates:
+                        covered.add((cx, cy))
+                if covered == kb.candidates:
+                    states.add((x, y, d))
+        return states
+
+    def planShot(self, start):
+        goals = self.shotStates()
+        if not goals:
+            return None
+        return self.search(start, self.kb.safe,
+                        lambda s: s in goals,
+                        lambda x, y: 0)
 class KnowledgeBase():
     def __init__(self, gridSize):
         self.size = gridSize
@@ -170,6 +205,8 @@ class KnowledgeBase():
         self.stench = {}
         self.safe = set()
         self.candidates = set() 
+        self.ogreAlive = True
+        self.excluded = set()   
 
     def observe(self, cell, percept):
         self.visited.add(cell)
@@ -196,11 +233,14 @@ class KnowledgeBase():
                         self.safe.add(c)
         
     def updOgre(self):
+        if not self.ogreAlive:
+            self.candidates = set()
+            return
         self.candidates = set()
         for x in range(1, self.size - 1):
             for y in range(1, self.size - 1):
                 c = (x, y)
-                if c in self.visited or c == (1, 1):
+                if c in self.visited or c in self.excluded or c == (1, 1):
                     continue
                 ok = True
                 for v in self.visited:
@@ -210,6 +250,20 @@ class KnowledgeBase():
                         break
                 if ok:
                     self.candidates.add(c)
+
+    def registerShot(self, x, y, d, scream):
+        if scream:
+            self.ogreAlive = False
+        else:
+            (cx, cy) = (x, y)
+            while True:
+                cx += DIRECTION_TABLE[d][0]
+                cy += DIRECTION_TABLE[d][1]
+                if not (1 <= cx <= self.size - 2 and 1 <= cy <= self.size - 2):
+                    break
+                self.excluded.add((cx, cy))
+        self.updOgre()
+        self.updSafe()
 #######
 ####### Exercise: Learning Agent
 #######
