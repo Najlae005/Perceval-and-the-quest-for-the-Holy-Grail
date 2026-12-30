@@ -169,11 +169,13 @@ class KnowledgeBase():
         self.breeze = {}
         self.stench = {}
         self.safe = set()
+        self.candidates = set() 
 
     def observe(self, cell, percept):
         self.visited.add(cell)
         self.breeze[cell] = percept.breeze
         self.stench[cell] = percept.stench
+        self.updOgre()
         self.updSafe()
 
     def neighbor(self, cell):
@@ -190,9 +192,24 @@ class KnowledgeBase():
         for v in self.visited:
             if not self.breeze[v]:
                 for c in self.neighbor(v):
-                    self.safe.add(c)
+                    if c not in self.candidates:
+                        self.safe.add(c)
         
-
+    def updOgre(self):
+        self.candidates = set()
+        for x in range(1, self.size - 1):
+            for y in range(1, self.size - 1):
+                c = (x, y)
+                if c in self.visited or c == (1, 1):
+                    continue
+                ok = True
+                for v in self.visited:
+                    near = abs(c[0] - v[0]) + abs(c[1] - v[1]) == 1
+                    if self.stench[v] != near:
+                        ok = False
+                        break
+                if ok:
+                    self.candidates.add(c)
 #######
 ####### Exercise: Learning Agent
 #######
