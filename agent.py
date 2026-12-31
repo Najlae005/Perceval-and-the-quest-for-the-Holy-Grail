@@ -92,38 +92,24 @@ class RationalAgent( Agent ):
         self.state = State(gridSize)
         self.knowledge = KnowledgeBase(gridSize)
         self.hasArrow = True
-        self.lastShot = None # (x, y, direction) of the shot made at the previous step
-
+        self.lastShot = None # Position and direction of the last shot
     def think( self, percept, action, score ):
-        """
-        Returns the best action regarding the current state of the game.
-        Available actions are ['left', 'right', 'forward', 'shoot', 'grab', 'climb'].
-        """
-        # RATIONAL-AGENT (lecture 01):
-        # state <- UPDATE-STATE-FROM-PERCEPTS(state, percept)
         if self.lastShot is not None:
             (x, y, direction) = self.lastShot
             self.knowledge.registerShot(x, y, direction, percept.scream)
             self.lastShot = None
         self.knowledge.observe((self.state.posx, self.state.posy), percept)
-        # action <- CHOOSE-BEST-ACTION(state)
         action = self.chooseBestAction(percept)
-        # state <- UPDATE-STATE-FROM-ACTION(state, action)
         self.state.updateStateFromAction(action)
         return action
 
-    # Decision parameters
+    # Values used when choosing an action
     START_CELL = (1, 1)
-    OGRE_REWARD = 500   # Hunting is worth it only if it costs less than the reward
-    DEATH_COST = 1500   # -1000 for dying and the +500 of the completed quest are lost
-    MAX_RISK = 0.3      # Highest accepted probability of death (see the report)
+    OGRE_REWARD = 500   
+    DEATH_COST = 1500   
+    MAX_RISK = 0.3      
 
     def chooseBestAction( self, percept ):
-        """
-        Returns the next action, by decreasing priority:
-        grab the gold, shoot the ogre, explore a safe cell,
-        take a calculated risk, go back home and climb.
-        """
         start = (self.state.posx, self.state.posy, self.state.direction)
         if percept.glitter and not self.state.goldIsGrabbed:
             return GRAB
@@ -142,15 +128,10 @@ class RationalAgent( Agent ):
             if plan:
                 return plan[0]
         return self.planReturn(start)
-
-    #######
-    ####### Plans
-    #######
+    #Plans
     def planHunting( self, start ):
         """
-        Returns the plan that leads to a shooting position covering every
-        possible ogre cell, or None if there is no such position or if the
-        plan costs more than the reward.
+        Find a path to a position from which the ogre can be shot.
         """
         knowledge = self.knowledge
         if not (knowledge.ogreAlive and self.hasArrow and knowledge.ogreCandidates):
@@ -166,7 +147,6 @@ class RationalAgent( Agent ):
         return plan
 
     def planExploration( self, start ):
-        """ Returns the plan to the nearest safe cell not yet visited. """
         knowledge = self.knowledge
         targets = knowledge.safe - knowledge.visited
         if not targets:
@@ -177,10 +157,7 @@ class RationalAgent( Agent ):
 
     def planRisk( self, start ):
         """
-        Utility-based choice (lectures 01 and 07) when no safe cell is left:
-        EU(cell) = - P(death) * DEATH_COST - cost(plan).
-        Returns the plan to the frontier cell with the best expected utility,
-        among the cells whose probability of death is at most MAX_RISK.
+        Choose a frontier cell with an acceptable risk.
         """
         knowledge = self.knowledge
         bestPlan, bestUtility = None, None
@@ -199,7 +176,6 @@ class RationalAgent( Agent ):
         return bestPlan
 
     def planReturn( self, start ):
-        """ Returns the next action to go back to the start cell, then climbs. """
         if (start[0], start[1]) == self.START_CELL:
             return CLIMB
         plan = self.search(start, self.knowledge.safe,
@@ -209,25 +185,16 @@ class RationalAgent( Agent ):
             return plan[0]
         return CLIMB
 
-    #######
-    ####### A* search (lecture 04)
-    #######
+    
+    # A* search 
     def search( self, start, allowedCells, isGoal, heuristic ):
-        """
-        A* search in the state space (x, y, direction).
-        Every action (forward, left, right) costs 1, so the Manhattan
-        distance is an admissible heuristic.
-        Returns the plan as a list of actions, or None if there is no solution.
-        """
         open_list = utils.PriorityQueue()
         open_list.push((start, []), heuristic(start[0], start[1]))
-        best_cost = {start: 0} # g(n) of the best known path to each state
+        best_cost = {start: 0}
         while not open_list.isEmpty():
             (current_state, plan), priority = open_list.pop()
-            # Check if we have reached the goal (when the state is removed)
             if isGoal(current_state):
                 return plan
-            # Add the successors (one step longer)
             for action in (FORWARD, LEFT, RIGHT):
                 next_state = self.successor(current_state, action, allowedCells)
                 if next_state is None:
@@ -237,10 +204,9 @@ class RationalAgent( Agent ):
                     continue
                 best_cost[next_state] = cost
                 open_list.push((next_state, plan + [action]), cost + heuristic(next_state[0], next_state[1]))
-        return None # No solution
+        return None 
 
     def successor( self, state, action, allowedCells ):
-        """ Returns the state reached by the action, or None if the move is not allowed. """
         (x, y, direction) = state
         if action == LEFT:
             return (x, y, (direction + 3) % 4)
@@ -252,7 +218,7 @@ class RationalAgent( Agent ):
         return None
 
     def shootingStates( self ):
-        """ Returns the safe states (x, y, direction) whose shot covers every possible ogre cell. """
+        """ Find safe positions from which the ogre can be shot. """
         knowledge = self.knowledge
         states = set()
         for (x, y) in knowledge.safe:
@@ -264,15 +230,12 @@ class RationalAgent( Agent ):
 def manhattanDistance( cell1, cell2 ):
     return abs(cell1[0] - cell2[0]) + abs(cell1[1] - cell2[1])
 
-#######
-####### Knowledge base of the Rational Agent
-#######
 class KnowledgeBase():
     """
     What the agent knows about the cave, deduced from the percepts.
     """
-    PIT_PROBABILITY = 0.08  # Prior probability of a pit (given in the subject)
-    MAX_COMPONENT_SIZE = 16 # Bigger CSP components are not enumerated
+    PIT_PROBABILITY = 0.08  
+    MAX_COMPONENT_SIZE = 16 
 
     def __init__( self, gridSize ):
         self.size = gridSize
@@ -280,12 +243,11 @@ class KnowledgeBase():
         self.breeze = {}
         self.stench = {}
         self.safe = set()
-        self.ogreCandidates = set() # Cells that may contain the ogre
+        self.ogreCandidates = set() 
         self.ogreAlive = True
-        self.ogreExcluded = set()   # Cells crossed by a shot without scream
+        self.ogreExcluded = set()   
 
     def observe( self, cell, percept ):
-        """ Records the percepts of the current cell and updates the deductions. """
         self.visited.add(cell)
         self.breeze[cell] = percept.breeze
         self.stench[cell] = percept.stench
@@ -293,7 +255,7 @@ class KnowledgeBase():
         self.updateSafeCells()
 
     def registerShot( self, x, y, direction, scream ):
-        """ A scream means the ogre is dead; otherwise, it is not on the arrow line. """
+        """ Update the ogre information after a shot. """
         if scream:
             self.ogreAlive = False
         else:
@@ -310,7 +272,7 @@ class KnowledgeBase():
         return [c for c in cells if self.isInside(c)]
 
     def cellsOnLine( self, x, y, direction ):
-        """ Returns the cells crossed by an arrow shot from (x, y). """
+        """ Get the cells in the direction of the shot. """
         cells = set()
         (dx, dy) = DIRECTION_TABLE[direction]
         (cx, cy) = (x + dx, y + dy)
@@ -321,8 +283,7 @@ class KnowledgeBase():
 
     def updateOgreCandidates( self ):
         """
-        A cell may contain the ogre iff it is consistent with every stench
-        percept: stench(v) <=> the cell is adjacent to v.
+        Update the possible positions of the ogre using the stench percepts.       
         """
         self.ogreCandidates = set()
         if not self.ogreAlive:
@@ -336,7 +297,6 @@ class KnowledgeBase():
                     self.ogreCandidates.add(cell)
 
     def updateSafeCells( self ):
-        """ Safe = visited, or next to a visited cell without breeze and not a possible ogre cell. """
         self.safe = set(self.visited)
         for v in self.visited:
             if not self.breeze[v]:
@@ -345,30 +305,19 @@ class KnowledgeBase():
                         self.safe.add(cell)
 
     def ogreProbability( self, cell ):
-        """ The ogre is placed uniformly among the possible cells. """
         if self.ogreAlive and cell in self.ogreCandidates:
             return 1.0 / len(self.ogreCandidates)
         return 0.0
 
     def frontier( self ):
-        """ Unknown cells adjacent to a visited cell. """
         return set(cell for v in self.visited for cell in self.neighbors(v) if cell not in self.visited)
 
-    #######
-    ####### Pit locations as a CSP (lecture 05)
-    #######
+ 
     def pitProbabilities( self ):
         """
-        - variables: unsafe frontier cells that may contain a pit,
-        - domains: {0, 1} (no pit, pit),
-        - constraints: breeze(v) <=> at least one pit in the neighborhood of v.
-        All the solutions are enumerated by recursive backtracking, and each
-        solution is weighted by its prior probability p^k (1 - p)^(n - k).
-        Returns {cell: P(pit)} for every unsafe frontier cell.
+        Calculate the probability of a pit in each frontier cell.
         """
         unsafe = [cell for cell in self.frontier() if cell not in self.safe]
-        # A cell next to a visited cell without breeze cannot be a pit
-        # (it is unsafe only because the ogre may be there).
         noPit = set(cell for v in self.visited if not self.breeze[v] for cell in self.neighbors(v))
         variables = [cell for cell in unsafe if cell not in noPit]
         constraints = [set(cell for cell in self.neighbors(v) if cell in variables)
@@ -380,7 +329,7 @@ class KnowledgeBase():
         return probabilities
 
     def independentComponents( self, variables, constraints ):
-        """ Splits the CSP into independent subproblems (no shared constraint). """
+        """ Split the variables into independent groups. """
         components = []
         remaining = set(variables)
         while remaining:
@@ -397,9 +346,9 @@ class KnowledgeBase():
         return components
 
     def solveComponent( self, variables, constraints ):
-        """ Returns {cell: P(pit)} for one independent subproblem. """
+        """ Calculate pit probabilities for one independent group. """
         if len(variables) > self.MAX_COMPONENT_SIZE:
-            return dict((cell, 0.5) for cell in variables) # Unknown
+            return dict((cell, 0.5) for cell in variables) 
         totals = {'all': 0.0}
         pitWeights = dict((cell, 0.0) for cell in variables)
         self.recursiveBacktracking(variables, constraints, {}, 1.0, totals, pitWeights)
@@ -408,8 +357,6 @@ class KnowledgeBase():
         return dict((cell, pitWeights[cell] / totals['all']) for cell in variables)
 
     def recursiveBacktracking( self, variables, constraints, assignment, weight, totals, pitWeights ):
-        """ RECURSIVE-BACKTRACKING (lecture 05) that enumerates every solution. """
-        # if assignment is complete then record the solution
         if len(assignment) == len(variables):
             totals['all'] += weight
             for cell, value in assignment.items():
@@ -419,16 +366,13 @@ class KnowledgeBase():
         variable = variables[len(assignment)]
         for value in (0, 1):
             assignment[variable] = value
-            # if value is consistent with assignment given the constraints then recurse
             if self.isConsistent(constraints, assignment):
                 probability = self.PIT_PROBABILITY if value == 1 else 1 - self.PIT_PROBABILITY
                 self.recursiveBacktracking(variables, constraints, assignment,
                                            weight * probability, totals, pitWeights)
-            # remove {var = value} from assignment
             del assignment[variable]
 
     def isConsistent( self, constraints, assignment ):
-        """ A breeze constraint is violated when all its cells are assigned without any pit. """
         for constraint in constraints:
             if all(cell in assignment for cell in constraint) and not any(assignment[cell] == 1 for cell in constraint):
                 return False
